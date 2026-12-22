@@ -29,14 +29,20 @@ export default async function AdminHome({
       <div className="eyebrow">Admin console</div>
       <h1 className="glitch" data-text="Course manager">Course manager</h1>
       <p className="muted">Pick a lesson to add its video and text, or add a new lesson to a phase.</p>
-      <p><Link className="btn secondary" href="/admin/results">Student results</Link></p>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <Link className="btn secondary" href="/admin/access">Access &amp; payments</Link>
+        <Link className="btn secondary" href="/admin/results">Student results</Link>
+        <Link className="btn secondary" href="/admin/waitlist">Waitlist</Link>
+        <Link className="btn secondary" href="/admin/settings">Settings</Link>
+      </div>
       {searchParams.error && <div className="notice error">{searchParams.error}</div>}
 
       {(courses ?? []).map((c) => (
         <section key={c.id}>
           <h2>{c.title}</h2>
           <p>
-            <Link href={`/courses/${c.slug}`}>View as student &rarr;</Link>
+            <Link href={`/courses/${c.slug}`}>View as student &rarr;</Link>{" "}
+            <Link href={`/admin/courses/${c.id}`}>Edit course &amp; price &rarr;</Link>
             {!c.is_published && <span className="badge lock">Unpublished</span>}
           </p>
 
