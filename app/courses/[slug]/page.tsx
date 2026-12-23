@@ -3,14 +3,16 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCourseOutline } from "@/lib/data";
 import { formatPrice } from "@/lib/format";
+import { getSettings } from "@/lib/settings";
 import { enroll } from "@/app/courses/actions";
+import { requestAccess } from "@/app/courses/access-actions";
 
 export default async function CoursePage({
   params,
   searchParams,
 }: {
   params: { slug: string };
-  searchParams: { error?: string };
+  searchParams: { error?: string; requested?: string };
 }) {
   const data = await getCourseOutline(params.slug);
   if (!data) notFound();
@@ -22,6 +24,7 @@ export default async function CoursePage({
   } = await supabase.auth.getUser();
 
   let enrolled = false;
+  let pendingRequest = false;
   let done = new Set<string>();
   const quizByModule: Record<string, { id: string; title: string }> = {};
   const bestScore: Record<string, number> = {};
@@ -33,6 +36,18 @@ export default async function CoursePage({
       .eq("course_id", course.id)
       .maybeSingle();
     enrolled = !!e;
+
+    if (!enrolled) {
+      // RLS: a student only sees their own requests.
+      const { data: req } = await supabase
+        .from("access_requests")
+        .select("id")
+        .eq("course_id", course.id)
+        .eq("status", "pending")
+        .maybeSingle();
+      pendingRequest = !!req;
+    }
+
     const { data: p } = await supabase.from("lesson_progress").select("lesson_id");
     done = new Set((p ?? []).map((r) => r.lesson_id as string));
 
@@ -46,6 +61,8 @@ export default async function CoursePage({
     }
   }
 
+  const settings = course.price_cents > 0 && !enrolled ? await getSettings() : null;
+
   const flat = modules.flatMap((m) => m.lessons);
   const completed = flat.filter((l) => done.has(l.id)).length;
   const nextLesson = flat.find((l) => !done.has(l.id)) ?? flat[0];
@@ -58,6 +75,11 @@ export default async function CoursePage({
       <h1 className="glitch" data-text={course.title}>{course.title}</h1>
       <p className="muted">{course.description}</p>
       {searchParams.error && <div className="notice error">{searchParams.error}</div>}
+      {searchParams.requested && (
+        <div className="notice ok">
+          Request received. You will get access as soon as your payment is confirmed. Check back soon.
+        </div>
+      )}
 
       <div className="card">
         {enrolled ? (
@@ -83,10 +105,39 @@ export default async function CoursePage({
             {!user && <span className="muted">(you'll be asked to log in)</span>}
           </form>
         ) : (
-          <p>
-            <span className="price">{formatPrice(course.price_cents)}</span>{" "}
-            <span className="muted">// payments are added in the next step</span>
-          </p>
+          <>
+            <p>
+              <span className="price" style={{ fontSize: 22 }}>{formatPrice(course.price_cents, course.currency)}</span>
+            </p>
+
+            {settings?.payment_instructions && (
+              <div className="payment-box">
+                <div className="q-num">How to pay</div>
+                <p style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}>{settings.payment_instructions}</p>
+              </div>
+            )}
+
+            {!user ? (
+              <div className="row">
+                <Link className="btn" href="/login">Log in to request access</Link>
+                <span className="muted">You need an account so I can unlock the course for you.</span>
+              </div>
+            ) : pendingRequest ? (
+              <div className="notice ok">
+                Your access request is waiting for approval. It is unlocked as soon as your payment is confirmed.
+              </div>
+            ) : (
+              <form action={requestAccess}>
+                <input type="hidden" name="courseId" value={course.id} />
+                <input type="hidden" name="slug" value={course.slug} />
+                <label>
+                  // Payment details (optional: date, method, reference)
+                  <input name="note" type="text" maxLength={500} placeholder="e.g. bank transfer on 21 Nov" />
+                </label>
+                <button className="btn" type="submit">I have paid, request access</button>
+              </form>
+            )}
+          </>
         )}
       </div>
 
