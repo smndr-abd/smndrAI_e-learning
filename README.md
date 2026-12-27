@@ -9,9 +9,6 @@ panel and sees every student's quiz results in a dashboard.
 
 Live site: https://smndr-ai-e-learning.vercel.app
 
-# Created by Samandar Abdujabbar 
-# LinkedIn: https://www.linkedin.com/in/samandar-abdujabbarov/
-
 ---
 
 ## Contents
@@ -25,12 +22,14 @@ Live site: https://smndr-ai-e-learning.vercel.app
 7. [Using the admin panel](#using-the-admin-panel)
 8. [How quizzes and coding labs work](#how-quizzes-and-coding-labs-work)
 9. [How file uploads work](#how-file-uploads-work)
-10. [Security design](#security-design)
-11. [Customizing the site](#customizing-the-site)
-12. [Publishing changes](#publishing-changes)
-13. [Troubleshooting](#troubleshooting)
-14. [Before you charge money](#before-you-charge-money)
-15. [Roadmap](#roadmap)
+10. [Selling the course: manual payments](#selling-the-course-manual-payments)
+11. [Waitlist and public pages](#waitlist-and-public-pages)
+12. [Security design](#security-design)
+13. [Customizing the site](#customizing-the-site)
+14. [Publishing changes](#publishing-changes)
+15. [Troubleshooting](#troubleshooting)
+16. [Before you charge money](#before-you-charge-money)
+17. [Roadmap](#roadmap)
 
 ---
 
@@ -46,6 +45,8 @@ Live site: https://smndr-ai-e-learning.vercel.app
 - **Checkpoint quizzes**, one per phase, with retry rules and a review of every answer
 - **Coding Lab**: one lab per phase with "predict the output" and "fill in the missing code" questions
 - "My courses" dashboard
+- Paid courses: payment instructions and an **"I have paid, request access"** button
+- Public pages: About, FAQ, Contact, Terms, Privacy, Refund policy, and a **Waitlist** sign-up
 
 **For the instructor (admin only)**
 
@@ -53,6 +54,10 @@ Live site: https://smndr-ai-e-learning.vercel.app
 - Upload and remove lesson files
 - **Student results dashboard**: totals, pass rates, per-quiz stats, per-student scores, hardest
   questions, student detail pages and a CSV download
+- **Access & payments**: approve "I paid" requests, grant or remove access by email, see everyone enrolled
+- **Course settings**: edit title, description, price, currency and published status
+- **Site settings**: contact details, payment instructions, refund window, About text (no code needed)
+- **Waitlist**: see and export the emails of people waiting for the launch
 
 ---
 
@@ -89,6 +94,9 @@ elearning-app/
 │   ├── quiz.ts                   Quiz rules (pass mark, penalty, cooldown) and answer checking
 │   ├── files.ts                  Upload limits and allowed file types
 │   ├── results.ts                Loads and calculates the instructor dashboard data
+│   ├── settings.ts               Editable site texts (contact, payment instructions, refund days) and defaults
+│   ├── users.ts                  Lists registered users / finds one by email (server only)
+│   ├── legal.tsx                 Shared frame for the About, FAQ, Terms, Privacy and Refund pages
 │   └── linkify.tsx               Makes links in lesson text clickable
 └── app/
     ├── layout.tsx                Header (brand, menu, Admin link for admins) and footer
@@ -102,15 +110,23 @@ elearning-app/
     ├── dashboard/                "My courses" page
     ├── courses/
     │   ├── actions.ts            enroll, markComplete, submitQuiz
+    │   ├── access-actions.ts     requestAccess ("I have paid")
     │   └── [slug]/
     │       ├── page.tsx          Course page and curriculum
     │       ├── coding/page.tsx   Coding Lab
     │       ├── lessons/[lessonId]/page.tsx   Lesson (video, notes, downloads)
     │       └── quiz/[quizId]/page.tsx        Quiz and coding-lab page (form + results)
     ├── files/[fileId]/route.ts   Download gate for lesson files
+    ├── waitlist/                 Public waitlist page, sign-up form and action
+    ├── about/ faq/ contact/ terms/ privacy/ refunds/   Public information and legal pages
     └── admin/
         ├── page.tsx              Course manager
         ├── actions.ts            Lesson and file actions (admin only)
+        ├── manage-actions.ts     Access, course price, settings and waitlist actions (admin only)
+        ├── access/page.tsx       Access & payments
+        ├── courses/[courseId]/   Edit course title, description, price, currency
+        ├── settings/page.tsx     Site settings
+        ├── waitlist/             Waitlist list and CSV export
         ├── lessons/[lessonId]/   Lesson editor and file uploader
         ├── results/page.tsx      Student results dashboard
         ├── results/export/route.ts   CSV download
@@ -128,6 +144,9 @@ elearning-app/
 | `/courses/[slug]/quiz/[id]` | A quiz or coding lab | Enrolled students |
 | `/courses/[slug]/coding` | Coding Lab list | Enrolled students |
 | `/dashboard` | My courses | Logged-in users |
+| `/waitlist` | Join the waitlist | Everyone |
+| `/about`, `/faq`, `/contact` | Information pages | Everyone |
+| `/terms`, `/privacy`, `/refunds` | Legal templates (see below) | Everyone |
 | `/files/[id]` | File download | Same rule as the lesson it belongs to |
 | `/admin` and everything under it | Instructor tools | Admins only |
 
@@ -189,6 +208,7 @@ Run these in the Supabase **SQL Editor**, each as a new query, **in this order**
 | 5 | `004_quiz_rules.sql` | Columns for retry rules (raw score, penalty, passed) |
 | 6 | `005_lesson_files.sql` | Downloadable files table and the private storage bucket |
 | 7 | `006_coding_quizzes.sql` | Coding Lab: 5 code questions per phase |
+| 8 | `007_access_pricing_waitlist.sql` | Course currency, site settings, access requests, waitlist |
 
 Quick check that everything is in place:
 
@@ -198,7 +218,8 @@ select
   (select count(*) from lessons) as lessons,           -- 26 or more
   (select count(*) from quizzes) as quizzes,           -- 8
   (select count(*) from quiz_questions) as questions,  -- 36
-  (select count(*) from storage.buckets where id = 'course-files') as bucket;  -- 1
+  (select count(*) from storage.buckets where id = 'course-files') as bucket,  -- 1
+  (select count(*) from site_settings) as settings;    -- 7
 ```
 
 Re-running `003_quizzes.sql` resets the concept quizzes (and their attempts). If you do, run
@@ -243,6 +264,10 @@ Open **Admin** in the menu (or go to `/admin`).
 | Upload a file | Lesson page, **Downloads**, choose a file, **Upload file** (max 50 MB) |
 | Check it like a student | **Open as student** |
 | See results | **Student results** |
+| Unlock a student who paid | **Access & payments** |
+| Change the price | **Edit course & price** (under the course name) |
+| Edit contact, payment instructions, refund days | **Settings** |
+| See who joined the waitlist | **Waitlist** |
 
 Videos are not uploaded to this site on purpose. Host them elsewhere and paste the link.
 Unlisted YouTube links can be shared by anyone who has them, so move paid lessons to a host with
@@ -307,6 +332,55 @@ Deleting a lesson also deletes its files from storage.
 
 ---
 
+## Selling the course: manual payments
+
+There is no payment provider connected yet. This simple flow lets you take your first paying students:
+
+1. **Set a price.** Admin, then **Edit course & price** under the course name. Enter the price the way
+   people say it (for example `49` or `500000`) and a 3-letter currency (`USD`, `EUR`, `UZS`, ...).
+   A price of `0` means free ("Enroll for free" button).
+2. **Write payment instructions.** Admin, then **Settings**, then *Payment instructions* (bank details,
+   local payment method, and so on).
+3. A student opens the course page, sees the price and instructions, pays you, and clicks
+   **I have paid, request access**.
+4. You see the request under Admin, **Access & payments**, check that the money arrived, and click **Approve**.
+   The course unlocks for that student immediately.
+
+You can also unlock someone yourself with **Grant access by email** (they must have signed up first),
+and **Remove access** if you refund them. Removing access keeps the student's progress and scores.
+
+There is no automatic email yet, so tell the student yourself when you approve. Automatic emails
+and automatic checkout are on the roadmap.
+
+---
+
+## Waitlist and public pages
+
+- **Waitlist**: share `/waitlist` (for example in your social profiles). To show the form on the home
+  page, add `import WaitlistForm from "@/app/waitlist/WaitlistForm";` at the top of `app/page.tsx` and
+  `<WaitlistForm />` where you want it. People who join appear under Admin, **Waitlist** (with a CSV
+  download). The form has a hidden spam trap and shows the same message for new and existing emails.
+- **About, FAQ, Contact** use the texts from Admin, **Settings**.
+- **Terms, Privacy, Refunds** are plain-language **templates, not legal advice**. They fill in your name,
+  contact details, refund window and country from Settings. Before you charge money, read them, change
+  anything that is not true for you, and have them checked for your country. The "last updated" date is
+  `LEGAL_UPDATED` in `lib/settings.ts`.
+- Add links to these pages in the footer of `app/layout.tsx`:
+
+```tsx
+<nav className="footer-links">
+  <Link href="/about">About</Link>
+  <Link href="/faq">FAQ</Link>
+  <Link href="/contact">Contact</Link>
+  <Link href="/waitlist">Waitlist</Link>
+  <Link href="/terms">Terms</Link>
+  <Link href="/privacy">Privacy</Link>
+  <Link href="/refunds">Refunds</Link>
+</nav>
+```
+
+---
+
 ## Security design
 
 - **Row Level Security (RLS)** is on for all tables. The database itself refuses to return paid
@@ -319,7 +393,9 @@ Deleting a lesson also deletes its files from storage.
 - **Quiz answers** are graded on the server and are not sent to the browser first.
 - **Files are private** and are downloaded through expiring links.
 - **Password reset** shows the same message whether or not an email has an account.
-- **CSV export** protects against spreadsheet formula injection.
+- **CSV exports** protect against spreadsheet formula injection.
+- **Payments are confirmed by you.** A student's "I paid" click only creates a request; nothing unlocks until an admin approves it.
+- **Waitlist emails** are stored in a table with no browser access at all (server only).
 
 Never commit: `.env.local`, `node_modules/`, `.next/`, `.DS_Store`, passwords or API keys, or exports
 of real student data. The secret key and the CSV export are private.
@@ -336,7 +412,9 @@ of real student data. The secret key and the CSV export are private.
 | Login page wording | `app/login/page.tsx` |
 | Quiz rules | `lib/quiz.ts` |
 | Upload limits and allowed types | `lib/files.ts` |
-| Course name, description and price | the `courses` table in Supabase (`price_cents` of 0 means free) |
+| Course name, description and price | Admin, **Edit course & price** |
+| Contact details, payment instructions, refund days, About text | Admin, **Settings** |
+| Legal page wording | `app/terms`, `app/privacy`, `app/refunds` |
 
 For a glitch-effect heading, keep the text and the `data-text="..."` value identical.
 
@@ -380,6 +458,10 @@ appear on the live site.
 | Reset-password link opens the home page | The `/auth/reset` address is missing from Supabase **Redirect URLs** |
 | Reset link says "invalid or expired" | Open the link in the same browser where you requested it, and request a new one |
 | Reset or confirmation emails do not arrive | Supabase's built-in email sender is very limited. Use your own sender (Resend or Brevo) |
+| "Approve" or "Grant access" says no account found | The student has not signed up yet, or used a different email. Ask them to sign up first |
+| Paid course shows no payment box | The price is 0, or the student is already enrolled |
+| Settings, waitlist or access pages show errors | `007_access_pricing_waitlist.sql` has not been run |
+| Price shows "USD" on the home page for a different currency | In `app/page.tsx`, add `currency` to the `.select(...)` and use `formatPrice(c.price_cents, c.currency)` |
 | Page looks unstyled | Hard-refresh with Cmd+Shift+R |
 
 ---
@@ -389,9 +471,9 @@ appear on the live site.
 - [ ] **Hosting that allows commercial use.** Vercel's free Hobby plan is for non-commercial use only.
 - [ ] **A database that does not pause and has backups.** Supabase's free plan pauses when inactive and has no backups.
 - [ ] **A real email sender** (Resend or Brevo) so sign-up and reset emails reach students.
-- [ ] **Legal pages:** Terms, Privacy and Refund policy, checked for your country.
+- [ ] **Legal pages:** the Terms, Privacy and Refund templates read, edited and checked for your country.
 - [ ] **Protected video hosting** for paid lessons.
-- [ ] **A way to take payments**, and a tested payment with a refund.
+- [ ] **A way to take payments.** Manual payments work today (see above). Test the whole flow once with a friend, including a refund.
 - [ ] **Real content:** at least Phase 1 recorded, and more quiz questions.
 - [ ] **Two-factor login** switched on for GitHub, Vercel and Supabase.
 
@@ -400,11 +482,10 @@ appear on the live site.
 ## Roadmap
 
 1. Record and upload real lessons (Phase 1 first).
-2. More quiz questions, a random question pool, and an admin screen to edit quizzes.
-3. Project submissions (students send GitHub links) with instructor feedback.
-4. Email sender and email confirmation.
-5. Trust and legal pages: About, FAQ, Terms, Privacy, Refunds, Contact.
-6. Payments: start with a manual "Grant access" button in admin, then automatic checkout.
-7. Production hardening: paid plans, backups, monitoring, analytics and a custom domain.
-8. Certificates and reviews.
-9. Soft launch to 10-20 people, then public launch.
+2. Project submissions (students send GitHub links) with instructor feedback.
+3. Email sender (Resend or Brevo): confirmation, reset, "access granted" and waitlist emails.
+4. More quiz questions, a random question pool, and an admin screen to edit quizzes.
+5. Automatic checkout (once you know which provider can pay out to you).
+6. Production hardening: paid plans, backups, monitoring, analytics and a custom domain.
+7. Certificates and reviews.
+8. Soft launch to 10-20 people, then public launch.
